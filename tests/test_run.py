@@ -835,9 +835,10 @@ def test_teardown_skips_kernel_and_keeps_attached_record(
 
     assert result.exit_code == 0, result.output
     mock_runtime_class.return_value.stop.assert_called_once_with()
-    assert store.get("job1") is not None
+    mock_client.unassign.assert_not_called()
+    assert store.get("job1") is None
     assert store.get("nb1") is not None
-    assert "colab stop -s job1" in result.stderr
+    assert "Forgot session 'job1'; its runtime is attached" in result.stderr
 
 
 def test_teardown_keeps_record_and_prints_retry_hint_when_unassign_fails(
@@ -861,8 +862,8 @@ def test_teardown_keeps_record_and_prints_retry_hint_when_unassign_fails(
     mock_runtime_class.return_value.stop.assert_any_call(shutdown_kernel=True)
     assert store.get("job1") is not None
     assert (
-        "[colab] Could not release runtime 'ep-123'; run 'colab stop -s job1'"
-        " to retry." in result.stderr
+        "[colab] Runtime 'ep-123' may still be assigned; to retry, run"
+        " `colab stop -s job1`." in result.stderr
     )
 
 

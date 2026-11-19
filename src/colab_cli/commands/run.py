@@ -30,6 +30,7 @@ Designed to support shebangs:
 See docs/05_run_command.md for the full design.
 """
 
+import contextlib
 import datetime
 import os
 import uuid
@@ -39,6 +40,7 @@ import typer
 from typing_extensions import Annotated
 
 from colab_cli.client import (
+    AttachedRuntimeError,
     HIGH_MEM_ONLY_ACCELERATORS,
     PostAssignmentResponse,
 )
@@ -55,7 +57,7 @@ from colab_cli.commands.session import (
     resolve_runtime_options,
 )
 from colab_cli.runtime import ColabRuntime
-from colab_cli.state import SessionState
+from colab_cli.state import SessionState, StoreError, cli_command
 from colab_cli.utils import is_terminal_error
 
 
@@ -304,13 +306,19 @@ def run_command(
     exit_code = 0
     cleanup_reason = "run_completed"
 
+    def save_run_state():
+        with contextlib.suppress(StoreError):
+            stored = state.store.get(name)
+            if stored is None or stored.attached is not True:
+                state.store.add(s)
+
     def on_started(kid):
         s.kernel_id = kid
-        state.store.add(s)
+        save_run_state()
 
     def on_sess_started(sid):
         s.session_id = sid
-        state.store.add(s)
+        save_run_state()
 
     runtime = ColabRuntime(
         s.url,
@@ -345,7 +353,7 @@ def run_command(
             None,
             datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         )
-        state.store.add(s)
+        save_run_state()
 
         try:
             outputs = runtime.execute_code(
@@ -368,7 +376,7 @@ def run_command(
             )
     finally:
         s.running = None
-        state.store.add(s)
+        save_run_state()
         # Best-effort runtime close (keeps remote kernel alive for --keep).
         try:
             runtime.stop()
@@ -376,20 +384,24 @@ def run_command(
             pass
 
         if not keep:
-            _teardown(name, s, reason=cleanup_reason)
+            cleanup_ok = _teardown(name, s, reason=cleanup_reason)
+            if not cleanup_ok and exit_code == 0:
+                exit_code = 1
 
     if exit_code != 0:
         raise typer.Exit(exit_code)
 
 
-def _teardown(name: str, s: SessionState, *, reason: str) -> None:
-    """Best-effort full session teardown: ask the remote kernel to shut down,
-    unassign the VM, and remove local state.
+def _retry_hint(name: str, endpoint: str, when: str) -> None:
+    typer.echo(
+        f"[colab] Runtime '{endpoint}' may still be assigned; {when}, run"
+        f" {cli_command('stop', name)}.",
+        err=True,
+    )
 
-    Mirrors `commands.session.stop` but with a richer history event reason and
-    swallowing all errors (we don't want a teardown failure to mask the user's
-    exit code).
-    """
+
+def _teardown(name: str, s: SessionState, *, reason: str) -> bool:
+    """Best-effort full session teardown without releasing attached runtimes."""
     from colab_cli.common import state
 
     typer.echo(f"[colab] Stopping session '{name}'...", err=True)
@@ -408,15 +420,40 @@ def _teardown(name: str, s: SessionState, *, reason: str) -> None:
     except Exception:
         pass
 
-    try:
-        state.client.unassign(s.endpoint)
-    except Exception:
+    if s.attached is True:
         typer.echo(
-            f"[colab] Could not release runtime '{s.endpoint}'; run"
-            f" 'colab stop -s {name}' to retry.",
+            f"[colab] Session '{name}' is attached; its runtime keeps running.",
             err=True,
         )
-        return
+        return True
+
+    try:
+        if state.store.is_attached_endpoint(s.endpoint) is True:
+            stored = state.store.get(name)
+            if stored is not None and stored.attached is not True:
+                state.store.remove(name)
+            typer.echo(
+                f"[colab] Forgot session '{name}'; its runtime is attached, so"
+                " it keeps running.",
+                err=True,
+            )
+            return True
+        state.client.unassign(s.endpoint)
+    except AttachedRuntimeError as e:
+        typer.echo(f"[colab] Error: {e}", err=True)
+        typer.echo(
+            f"[colab] Kept session '{name}'; its runtime is attached, so it"
+            " keeps running.",
+            err=True,
+        )
+        return False
+    except StoreError as e:
+        typer.echo(f"[colab] Error: {e}", err=True)
+        _retry_hint(name, s.endpoint, "once the store is fixed")
+        return False
+    except Exception:
+        _retry_hint(name, s.endpoint, "to retry")
+        return True
 
     try:
         stored = state.store.get(name)
@@ -430,6 +467,7 @@ def _teardown(name: str, s: SessionState, *, reason: str) -> None:
     except Exception:
         pass
     typer.echo("[colab] Session terminated.", err=True)
+    return True
 
 
 def register(app: typer.Typer) -> None:
