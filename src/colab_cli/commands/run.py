@@ -30,8 +30,8 @@ Designed to support shebangs:
 See docs/05_run_command.md for the full design.
 """
 
-import contextlib
 import datetime
+import logging
 import os
 import uuid
 from typing import List, Optional
@@ -59,6 +59,8 @@ from colab_cli.commands.session import (
 from colab_cli.runtime import ColabRuntime
 from colab_cli.state import SessionState, StoreError, cli_command
 from colab_cli.utils import is_terminal_error
+
+logger = logging.getLogger(__name__)
 
 
 def _build_script_payload(
@@ -306,19 +308,19 @@ def run_command(
     exit_code = 0
     cleanup_reason = "run_completed"
 
-    def save_run_state():
-        with contextlib.suppress(StoreError):
-            stored = state.store.get(name)
-            if stored is None or stored.attached is not True:
-                state.store.add(s)
+    def save_run_state(name: str, s: SessionState) -> None:
+        try:
+            state.store.update_matching(name, s)
+        except StoreError as e:
+            logger.warning("Could not save session state: %s", e)
 
     def on_started(kid):
         s.kernel_id = kid
-        save_run_state()
+        save_run_state(name, s)
 
     def on_sess_started(sid):
         s.session_id = sid
-        save_run_state()
+        save_run_state(name, s)
 
     runtime = ColabRuntime(
         s.url,
@@ -353,7 +355,7 @@ def run_command(
             None,
             datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         )
-        save_run_state()
+        save_run_state(name, s)
 
         try:
             outputs = runtime.execute_code(
@@ -376,7 +378,7 @@ def run_command(
             )
     finally:
         s.running = None
-        save_run_state()
+        save_run_state(name, s)
         # Best-effort runtime close (keeps remote kernel alive for --keep).
         try:
             runtime.stop()
