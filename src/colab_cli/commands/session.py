@@ -397,12 +397,17 @@ def attached_not_stopped_message(name: str) -> str:
     )
 
 
+def _remove_record(store, name: str, attached) -> None:
+    kw = {"attached": attached} if isinstance(attached, bool) else {}
+    store.remove(name, **kw)
+
+
 def _stopOne(name: str, s: SessionState, *, attached_endpoint: bool = False) -> bool:
     """Terminate a session, or remove it locally if attached."""
     from colab_cli.common import state
 
     if s.attached or attached_endpoint or state.store.is_attached_endpoint(s.endpoint):
-        state.store.remove(name)
+        _remove_record(state.store, name, s.attached)
         typer.echo(attached_not_stopped_message(name))
         return False
 
@@ -412,7 +417,7 @@ def _stopOne(name: str, s: SessionState, *, attached_endpoint: bool = False) -> 
     except Exception:
         pass
     state.client.unassign(s.endpoint)
-    state.store.remove(name)
+    _remove_record(state.store, name, s.attached)
     state.history.log_event(name, "session_terminated", {"reason": "user_requested"})
     return True
 
@@ -431,7 +436,10 @@ def stop_session(name: str) -> None:
     ):
         _stopOne(name, record)
         return
-    s = state.get_session(name, allow_attached=True)
+    if record is None:
+        typer.echo(f"[colab] Session '{name}' not found.")
+        raise typer.Exit(1)
+    s = state.get_session(name, allow_attached=True, record=record)
     if _stopOne(name, s):
         typer.echo("[colab] Session terminated.")
 
@@ -461,8 +469,7 @@ def stop(
             typer.echo(f"[colab] Stopped {stopped} session(s).")
         return
 
-    name = state.resolve_session(session)
-    stop_session(name)
+    stop_session(state.resolve_session(session))
 
 
 def register(app: typer.Typer):
