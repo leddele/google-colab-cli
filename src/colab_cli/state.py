@@ -354,7 +354,7 @@ class AttachConflictError(StoreError):
 
 def attached_target(
     sessions: Mapping[str, SessionState], endpoint: str
-) -> Tuple[str, str]:
+) -> tuple[str, str]:
     """Returns ``(store_key, record_name)`` to save ``endpoint`` under.
 
     Args:
