@@ -74,10 +74,10 @@ print(torch.cuda.get_device_name(0))
      non-attached record and returns without unassigning.
    - Otherwise calls `state.client.unassign(endpoint)` to free the billable VM.
      On `AttachedRuntimeError`, keeps the local record without a retry hint and
-     exits non-zero (unless the script already exited non-zero). On `StoreError`,
-     prints a `colab stop -s <name>` retry hint and exits non-zero. On other
-     transient unassign failures, keeps the local record and prints a
-     `colab stop -s <name>` retry hint.
+     exits non-zero (unless the script already exited non-zero). On
+     `StoreError`, prints a `colab stop -s <name>` retry hint and exits
+     non-zero. On other transient unassign failures, keeps the local record and
+     prints a `colab stop -s <name>` retry hint.
    - Removes the session from `StateStore` once unassigned, unless a concurrent
      attached record replaced it under the same name.
    - Logs `session_terminated` with `reason="run_completed"` (or `"run_failed"`).
@@ -105,5 +105,6 @@ If `--keep` is set, the session remains visible in `colab sessions` and `colab s
 - Write a tiny script that prints its argv and exits 0.
 - Run `colab run /tmp/script.py hello world`.
 - Assert stdout contains `argv=['script.py', 'hello', 'world']`.
-- Assert `colab sessions` returns "No runtimes found for" afterward (cleanup happened).
+- Assert `colab sessions` returns "No runtimes found for" afterward (cleanup
+  happened).
 - Repeat with `--keep`: assert the session shows up in `colab sessions`, then call `colab stop` to clean up.
