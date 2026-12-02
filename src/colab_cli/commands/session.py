@@ -378,7 +378,7 @@ def status(
 
 
 def attached_not_stopped_message(name: str) -> str:
-    """Returns the notice printed when removing an attached session.
+    """Return the notice printed when removing an attached session.
 
     Args:
       name: Session name removed from the local store.
@@ -413,7 +413,7 @@ def _stopOne(name: str, s: SessionState, *, attached_endpoint: bool = False) -> 
 
 
 def stop_session(name: str) -> None:
-    """Stops a named session, or removes it locally if attached.
+    """Stop a named session, or remove it locally if attached.
 
     Args:
       name: Session name in the local store.
