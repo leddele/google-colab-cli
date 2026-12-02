@@ -41,8 +41,6 @@ from typing_extensions import Annotated
 from colab_cli.client import (
     HIGH_MEM_ONLY_ACCELERATORS,
     PostAssignmentResponse,
-    Shape,
-    TooManyAssignmentsError,
 )
 from colab_cli.commands.execution import (
     _build_env_prelude,
